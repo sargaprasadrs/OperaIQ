@@ -1,0 +1,6 @@
+# Optional OCR extras for PaddleOCR.
+# Install only if you need PaddleOCR runtime and have compatible system build tooling.
+# Windows users may hit PyMuPDF build issues; if so, use OCR_ENGINE=tesseract or keep mock OCR fallback.
+
+paddleocr==2.7.0.3
+opencv-python==4.6.0.66
