@@ -24,12 +24,12 @@ class ValidationError:
 class ValidationService:
     """Data validation service"""
 
-    VALID_SHIFTS = ['A', 'B', 'C']
-    MACHINE_PATTERN = r'^[A-Z]{2}\d{4}$'  # Format: XX0000
+    VALID_SHIFTS = ['I', 'II', 'III', 'A', 'B', 'C']
+    MACHINE_PATTERN = r'^(?:M[A-Z]\d{4}|M[A-Z]-\d{2,4})$'  # Formats: MX0001 or MC-730
     MIN_QUANTITY = 0
     MAX_QUANTITY = 10000
-    MIN_TIME = 1
-    MAX_TIME = 480  # 8 hours
+    MIN_TIME = 0.1
+    MAX_TIME = 24.0  # In hours
 
     @staticmethod
     def validate(extracted_data: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -56,7 +56,7 @@ class ValidationService:
             errors.append(ValidationError("machine_number", "Machine number is required", "error").to_dict())
         else:
             if not re.match(ValidationService.MACHINE_PATTERN, extracted_data["machine_number"]):
-                errors.append(ValidationError("machine_number", f"Invalid machine format. Expected: XX0000", "warning").to_dict())
+                errors.append(ValidationError("machine_number", "Invalid machine format. Expected XX0000 or XX-000", "warning").to_dict())
 
         if extracted_data.get("quantity_produced") is None or extracted_data.get("quantity_produced") == "":
             errors.append(ValidationError("quantity_produced", "Quantity is required", "error").to_dict())
@@ -69,9 +69,9 @@ class ValidationService:
         if extracted_data.get("time_taken"):
             time_val = extracted_data["time_taken"]
             if time_val < ValidationService.MIN_TIME:
-                errors.append(ValidationError("time_taken", "Unusually short time taken", "warning").to_dict())
+                errors.append(ValidationError("time_taken", "Unusually short time taken in hours", "warning").to_dict())
             elif time_val > ValidationService.MAX_TIME:
-                errors.append(ValidationError("time_taken", "Time exceeds typical shift duration", "warning").to_dict())
+                errors.append(ValidationError("time_taken", "Time taken in hours exceeds expected range", "warning").to_dict())
 
         # Check for duplicates (would require DB query in production)
         # if extracted_data.get("work_order_number"):
@@ -83,11 +83,14 @@ class ValidationService:
     @staticmethod
     def _is_valid_date(date_str: str) -> bool:
         """Check if date is valid"""
-        try:
-            datetime.strptime(date_str, "%Y-%m-%d")
-            return True
-        except ValueError:
-            return False
+        valid_formats = ["%Y-%m-%d", "%d/%m/%y", "%d/%m/%Y", "%d-%m-%y", "%d-%m-%Y"]
+        for fmt in valid_formats:
+            try:
+                datetime.strptime(date_str, fmt)
+                return True
+            except ValueError:
+                continue
+        return False
 
     @staticmethod
     def detect_anomalies(extracted_data: Dict[str, Any], confidence_scores: Dict[str, float]) -> List[Dict[str, Any]]:
@@ -126,10 +129,10 @@ class ValidationService:
 
         # Check for unusual time taken
         time_val = extracted_data.get("time_taken", 0)
-        if time_val and time_val > 420:  # 7 hours
+        if time_val and time_val > 10:  # 10 hours
             anomalies.append({
                 "type": "Long Duration Operation",
-                "message": f"Operation duration of {time_val} minutes exceeds typical.",
+                "message": f"Operation duration of {time_val} hours exceeds typical.",
                 "severity": "low",
                 "field": "time_taken"
             })

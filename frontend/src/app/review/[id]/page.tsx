@@ -274,11 +274,27 @@ export default function DocumentReviewPage() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 gap-6">
+            {/* Sl.No */}
+            <div>
+              <label className="block text-sm font-medium text-gray-900 mb-1.5">Sl.No</label>
+              <Input
+                type="number"
+                value={editedData?.serial_number ?? ''}
+                onChange={(e) => handleFieldChange('serial_number', parseInt(e.target.value) || 0)}
+              />
+              {document.confidence_scores?.serial_number && (
+                <p className="text-xs text-gray-600 mt-1">
+                  Confidence: {Math.round(document.confidence_scores.serial_number * 100)}%
+                </p>
+              )}
+            </div>
+
             {/* Date */}
             <div>
               <label className="block text-sm font-medium text-gray-900 mb-1.5">Date</label>
               <Input
-                type="date"
+                type="text"
+                placeholder="DD/MM/YY"
                 value={editedData?.date || ''}
                 onChange={(e) => handleFieldChange('date', e.target.value)}
               />
@@ -298,6 +314,9 @@ export default function DocumentReviewPage() {
                 className="w-full h-10 px-3 rounded-md border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Select shift</option>
+                <option value="I">I</option>
+                <option value="II">II</option>
+                <option value="III">III</option>
                 <option value="A">A</option>
                 <option value="B">B</option>
                 <option value="C">C</option>
@@ -311,7 +330,7 @@ export default function DocumentReviewPage() {
 
             {/* Employee Number */}
             <div>
-              <label className="block text-sm font-medium text-gray-900 mb-1.5">Employee Number</label>
+              <label className="block text-sm font-medium text-gray-900 mb-1.5">Emp. No</label>
               <Input
                 value={editedData?.employee_number || ''}
                 onChange={(e) => handleFieldChange('employee_number', e.target.value)}
@@ -320,7 +339,7 @@ export default function DocumentReviewPage() {
 
             {/* Operation Code */}
             <div>
-              <label className="block text-sm font-medium text-gray-900 mb-1.5">Operation Code</label>
+              <label className="block text-sm font-medium text-gray-900 mb-1.5">Opn Code</label>
               <Input
                 value={editedData?.operation_code || ''}
                 onChange={(e) => handleFieldChange('operation_code', e.target.value)}
@@ -344,7 +363,7 @@ export default function DocumentReviewPage() {
 
             {/* Work Order Number */}
             <div>
-              <label className="block text-sm font-medium text-gray-900 mb-1.5">Work Order Number</label>
+              <label className="block text-sm font-medium text-gray-900 mb-1.5">Work Order No.</label>
               <Input
                 value={editedData?.work_order_number || ''}
                 onChange={(e) => handleFieldChange('work_order_number', e.target.value)}
@@ -368,11 +387,12 @@ export default function DocumentReviewPage() {
 
             {/* Time Taken */}
             <div>
-              <label className="block text-sm font-medium text-gray-900 mb-1.5">Time Taken (minutes)</label>
+              <label className="block text-sm font-medium text-gray-900 mb-1.5">Time Taken (in hrs)</label>
               <Input
                 type="number"
+                step="0.1"
                 value={editedData?.time_taken || ''}
-                onChange={(e) => handleFieldChange('time_taken', parseInt(e.target.value) || 0)}
+                onChange={(e) => handleFieldChange('time_taken', parseFloat(e.target.value) || 0)}
               />
             </div>
           </div>
@@ -432,16 +452,18 @@ function generateMockDocument(id: string) {
     confidence_score: 0.87,
     upload_timestamp: new Date(Date.now() - 3600000).toISOString(),
     extracted_data: {
-      date: '2024-01-15',
-      shift: 'A',
-      employee_number: 'EMP2451',
-      operation_code: 'OP-0824',
-      machine_number: 'MX0001',
-      work_order_number: 'WO-2024-001847',
-      quantity_produced: 2450,
-      time_taken: 285,
+      serial_number: 1,
+      date: '20/04/26',
+      shift: 'I',
+      employee_number: 'BT4710',
+      operation_code: '856430',
+      machine_number: 'MC-730',
+      work_order_number: '165460',
+      quantity_produced: 25,
+      time_taken: 4.0,
     },
     confidence_scores: {
+      serial_number: 0.90,
       date: 0.95,
       shift: 0.92,
       employee_number: 0.88,
@@ -452,7 +474,7 @@ function generateMockDocument(id: string) {
       time_taken: 0.80,
       overall: 0.87,
     },
-    ocr_text: 'Date: 01/15/2024 Shift: A Employee: EMP2451 Operation: OP-0824 Machine: MX0001...',
+    ocr_text: 'S.No 1 Date 20/4/26 Shift I Emp BT4710 Opn 856430 Machine MC-730 WO 165460 Qty 25 Time 4.0',
     file_path: '/uploads/doc_2024_01_15.pdf',
   };
 }

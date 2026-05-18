@@ -39,8 +39,12 @@ class AIExtractionService:
         Extract structured operational data from OCR text
         Returns: (extracted_data, confidence_scores)
         """
+        deterministic_data, deterministic_conf = self._deterministic_extraction(ocr_text)
+        if deterministic_conf.get("overall", 0.0) >= 0.55:
+            return deterministic_data, deterministic_conf
+
         if not self.initialized:
-            return self._mock_extraction(ocr_text)
+            return deterministic_data, deterministic_conf
 
         try:
             prompt = self._build_extraction_prompt(ocr_text)
@@ -59,7 +63,7 @@ class AIExtractionService:
         except Exception as e:
             logger.error(f"AI extraction failed: {e}")
 
-        return self._mock_extraction(ocr_text)
+        return deterministic_data, deterministic_conf
 
     def _build_extraction_prompt(self, ocr_text: str) -> str:
         """Build extraction prompt for AI"""
@@ -69,19 +73,22 @@ OCR Text:
 {ocr_text}
 
 Extract the following fields (use null if not found):
-- date (format: YYYY-MM-DD)
-- shift (A, B, or C)
-- employee_number (string)
-- operation_code (string)
-- machine_number (string, format: XX0000)
-- work_order_number (string)
+- serial_number (integer)
+- date (preserve source format like DD/MM/YY)
+- shift (prefer Roman numerals I, II, III if present)
+- employee_number (string, e.g., BT4710)
+- operation_code (string/number)
+- machine_number (string, e.g., MC-730)
+- work_order_number (string/number)
 - quantity_produced (integer)
-- time_taken (integer, in minutes)
+- time_taken (number, in hours)
 
+    "serial_number": ...,
 Also include confidence scores for each field (0.0 to 1.0).
 
 Return ONLY valid JSON, no additional text:
 {{
+    "serial_number": ...,
     "date": "...",
     "shift": "...",
     "employee_number": "...",
@@ -91,6 +98,7 @@ Return ONLY valid JSON, no additional text:
     "quantity_produced": ...,
     "time_taken": ...,
     "confidence_scores": {{
+        "serial_number": ...,
         "date": ...,
         "shift": ...,
         "employee_number": ...,
@@ -106,6 +114,7 @@ Return ONLY valid JSON, no additional text:
     def _normalize_extracted_data(self, data: Dict) -> Dict[str, Any]:
         """Normalize extracted data"""
         normalized = {
+            "serial_number": data.get("serial_number"),
             "date": data.get("date"),
             "shift": data.get("shift"),
             "employee_number": data.get("employee_number"),
@@ -117,10 +126,12 @@ Return ONLY valid JSON, no additional text:
         }
         
         # Type conversion
+        if normalized["serial_number"] is not None:
+            normalized["serial_number"] = int(float(normalized["serial_number"]))
         if normalized["quantity_produced"]:
             normalized["quantity_produced"] = int(normalized["quantity_produced"])
-        if normalized["time_taken"]:
-            normalized["time_taken"] = int(normalized["time_taken"])
+        if normalized["time_taken"] is not None:
+            normalized["time_taken"] = float(normalized["time_taken"])
         
         return normalized
 
@@ -144,32 +155,72 @@ Return ONLY valid JSON, no additional text:
         
         return scores
 
-    def _mock_extraction(self, ocr_text: str) -> Tuple[Dict[str, Any], Dict[str, float]]:
-        """Return mock extracted data for demo"""
-        mock_data = {
-            "date": "2024-01-15",
-            "shift": "A",
-            "employee_number": "EMP2451",
-            "operation_code": "OP-0824",
-            "machine_number": "MX0001",
-            "work_order_number": "WO-2024-001847",
-            "quantity_produced": 2450,
-            "time_taken": 285,
+    def _deterministic_extraction(self, ocr_text: str) -> Tuple[Dict[str, Any], Dict[str, float]]:
+        """Regex-based extraction aligned to machine-shop tabular forms."""
+        text = ocr_text or ""
+
+        def first_match(pattern: str):
+            m = re.search(pattern, text, flags=re.IGNORECASE)
+            return m.group(1) if m else None
+
+        serial_number = first_match(r"\b(?:S\.?\s*No\.?\s*)?(\d{1,2})\b")
+        date = first_match(r"\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b")
+        shift = first_match(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\s+(I{1,3}|IV|V|A|B|C)\b")
+        if shift is None:
+            shift = first_match(r"\b(I{1,3}|IV|V|A|B|C)\b")
+        employee_number = first_match(r"\b([A-Z]{1,3}\d{3,6})\b")
+        machine_number = first_match(r"\b(M[A-Z]-\d{2,4}|M[A-Z]\d{4})\b")
+
+        numeric_tokens = re.findall(r"\b\d{5,7}\b", text)
+        operation_code = numeric_tokens[0] if len(numeric_tokens) > 0 else None
+        work_order_number = numeric_tokens[1] if len(numeric_tokens) > 1 else None
+
+        quantity_produced = None
+        time_taken = None
+
+        if work_order_number:
+            idx = text.find(work_order_number)
+            if idx != -1:
+                tail = text[idx + len(work_order_number):]
+                qty_match = re.search(r"\b(\d{1,4})\b", tail)
+                if qty_match:
+                    quantity_produced = int(qty_match.group(1))
+                    post_qty = tail[qty_match.end():]
+                    time_match = re.search(r"\b(\d{1,2}(?:\.\d)?)\b", post_qty)
+                    if time_match:
+                        time_taken = time_match.group(1)
+
+        if quantity_produced is None:
+            qty_candidates = [int(x) for x in re.findall(r"\b\d{1,3}\b", text)]
+            for candidate in qty_candidates:
+                if 1 <= candidate <= 10000 and str(candidate) not in {str(serial_number), "730", "780", "850"}:
+                    quantity_produced = candidate
+                    break
+
+        if time_taken is None:
+            time_taken = first_match(r"\b(\d{1,2}(?:\.\d)?)\b")
+        decimal_times = re.findall(r"\b(\d{1,2}\.\d)\b", text)
+        if decimal_times:
+            time_taken = decimal_times[0]
+
+        data = {
+            "serial_number": int(serial_number) if serial_number else None,
+            "date": date,
+            "shift": shift,
+            "employee_number": employee_number,
+            "operation_code": operation_code,
+            "machine_number": machine_number,
+            "work_order_number": work_order_number,
+            "quantity_produced": int(quantity_produced) if quantity_produced is not None else None,
+            "time_taken": float(time_taken) if time_taken is not None else None,
         }
-        
-        mock_confidence = {
-            "date": 0.95,
-            "shift": 0.92,
-            "employee_number": 0.88,
-            "operation_code": 0.85,
-            "machine_number": 0.91,
-            "work_order_number": 0.89,
-            "quantity_produced": 0.87,
-            "time_taken": 0.80,
-            "overall": 0.89,
-        }
-        
-        return mock_data, mock_confidence
+
+        scores = {}
+        for field, value in data.items():
+            scores[field] = 0.85 if value is not None else 0.0
+
+        scores["overall"] = sum(scores.values()) / len(scores) if scores else 0.0
+        return data, scores
 
 # Global AI service instance
 _ai_service = None

@@ -11,8 +11,9 @@ export type Document = {
 };
 
 export type ExtractedFields = {
+  serial_number?: number;
   date: string;
-  shift: 'A' | 'B' | 'C' | '';
+  shift: 'I' | 'II' | 'III' | 'A' | 'B' | 'C' | '';
   employee_number: string;
   operation_code: string;
   machine_number: string;
@@ -22,6 +23,7 @@ export type ExtractedFields = {
 };
 
 export type ConfidenceScores = {
+  serial_number?: number;
   date: number;
   shift: number;
   employee_number: number;

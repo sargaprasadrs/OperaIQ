@@ -77,13 +77,21 @@ class OCRService:
             elif self.engine == "tesseract":
                 data = self.ocr.image_to_data(image, output_type=self.ocr.Output.DICT)
                 text = self.ocr.image_to_string(image)
-                confidences = [int(conf) / 100 for conf in data['confidence'] if int(conf) > 0]
+                raw_confidences = data.get('conf', [])
+                confidences = []
+                for conf in raw_confidences:
+                    try:
+                        conf_val = float(conf)
+                        if conf_val > 0:
+                            confidences.append(conf_val / 100)
+                    except (TypeError, ValueError):
+                        continue
                 avg_confidence = sum(confidences) / len(confidences) if confidences else 0.5
                 
                 return text, {
                     "engine": "tesseract",
                     "avg_confidence": avg_confidence,
-                    "lines": len([c for c in data['conf'] if int(c) > 0])
+                    "lines": len(confidences)
                 }
         
         except Exception as e:
@@ -105,21 +113,10 @@ class OCRService:
             return self._mock_extract(file_path)
 
     def _mock_extract(self, file_path: str) -> Tuple[str, dict]:
-        """Return mock OCR data for demo"""
-        mock_text = """
-        Date: 01/15/2024
-        Shift: A
-        Employee Number: EMP2451
-        Operation Code: OP-0824
-        Machine Number: MX0001
-        Work Order Number: WO-2024-001847
-        Quantity Produced: 2450
-        Time Taken: 285 minutes
-        """
-        
-        return mock_text, {
+        """Return safe fallback OCR result without fabricating values."""
+        return "", {
             "engine": "mock",
-            "avg_confidence": 0.85,
+            "avg_confidence": 0.0,
             "source": "mock_data"
         }
 

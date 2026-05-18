@@ -18,6 +18,7 @@ class ValidationStatus(str, Enum):
 
 # Extracted Fields
 class ExtractedFields(BaseModel):
+    serial_number: Optional[int] = None
     date: Optional[str] = None
     shift: Optional[str] = None
     employee_number: Optional[str] = None
@@ -25,23 +26,25 @@ class ExtractedFields(BaseModel):
     machine_number: Optional[str] = None
     work_order_number: Optional[str] = None
     quantity_produced: Optional[int] = None
-    time_taken: Optional[int] = None
+    time_taken: Optional[float] = None
 
     class Config:
         json_schema_extra = {
             "example": {
-                "date": "2024-01-15",
-                "shift": "A",
-                "employee_number": "EMP2451",
-                "operation_code": "OP-0824",
-                "machine_number": "MX0001",
-                "work_order_number": "WO-2024-001847",
-                "quantity_produced": 2450,
-                "time_taken": 285,
+                "serial_number": 1,
+                "date": "20/04/26",
+                "shift": "I",
+                "employee_number": "BT4710",
+                "operation_code": "856430",
+                "machine_number": "MC-730",
+                "work_order_number": "165460",
+                "quantity_produced": 25,
+                "time_taken": 4.0,
             }
         }
 
 class ConfidenceScores(BaseModel):
+    serial_number: float = Field(default=0.0, ge=0, le=1)
     date: float = Field(default=0.0, ge=0, le=1)
     shift: float = Field(default=0.0, ge=0, le=1)
     employee_number: float = Field(default=0.0, ge=0, le=1)
