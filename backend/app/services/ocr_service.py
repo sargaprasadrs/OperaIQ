@@ -1,34 +1,33 @@
-"""OCR Service - Text extraction from images and PDFs"""
+"""OCR Service - text extraction from images and PDFs."""
 
-import io
-from typing import List, Tuple
-from PIL import Image
 import logging
+from typing import Tuple
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+
 class OCRService:
-    """OCR processing service"""
+    """OCR processing service using Chandra OCR only."""
 
     def __init__(self):
-        self.engine = settings.OCR_ENGINE
         self.initialized = False
+        self.chandra_model = None
+        self.chandra_method = settings.CHANDRA_METHOD.lower()
         self._initialize()
 
     def _initialize(self):
-        """Initialize OCR engine"""
+        """Initialize Chandra OCR."""
+
         try:
-            if self.engine == "paddleocr":
-                from paddleocr import PaddleOCR
-                self.ocr = PaddleOCR(use_angle_cls=True, lang='en')
-            elif self.engine == "tesseract":
-                import pytesseract
-                self.ocr = pytesseract
+            from chandra.model import InferenceManager
+
+            self.chandra_model = InferenceManager(method=self.chandra_method)
             self.initialized = True
-            logger.info(f"OCR engine {self.engine} initialized")
+            logger.info("Chandra OCR engine initialized successfully (method=%s)", self.chandra_method)
         except Exception as e:
-            logger.error(f"Failed to initialize OCR: {e}")
+            logger.error("Failed to initialize Chandra OCR: %s", e)
             self.initialized = False
 
     async def extract_text(self, file_path: str) -> Tuple[str, dict]:
@@ -36,88 +35,92 @@ class OCRService:
         Extract text from image or PDF
         Returns: (extracted_text, confidence_data)
         """
-        if not self.initialized:
-            logger.warning("OCR not initialized, returning mock data")
+        if not self.initialized or self.chandra_model is None:
+            logger.error("Chandra OCR is not initialized, returning empty OCR result")
             return self._mock_extract(file_path)
 
         try:
-            # Handle image files
-            if file_path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif')):
-                return await self._extract_from_image(file_path)
-            
-            # Handle PDF files
-            elif file_path.lower().endswith('.pdf'):
-                return await self._extract_from_pdf(file_path)
-            
-            else:
-                logger.warning(f"Unsupported file type: {file_path}")
-                return self._mock_extract(file_path)
+            extracted_text, metadata = await self._extract_with_chandra(file_path)
+            if extracted_text.strip():
+                return extracted_text, metadata
+
+            logger.warning("Chandra returned no text for %s", file_path)
+            return self._mock_extract(file_path)
 
         except Exception as e:
             logger.error(f"OCR extraction failed: {e}")
             return self._mock_extract(file_path)
 
-    async def _extract_from_image(self, file_path: str) -> Tuple[str, dict]:
-        """Extract text from image using OCR"""
+    async def _extract_with_chandra(self, file_path: str) -> Tuple[str, dict]:
+        """Extract OCR/layout text using Chandra OCR."""
         try:
-            image = Image.open(file_path)
-            
-            if self.engine == "paddleocr":
-                result = self.ocr.ocr(file_path, cls=True)
-                text = "\n".join([line[0][0] for line in result[0]]) if result else ""
-                confidences = [line[0][1] for line in result[0]] if result else []
-                avg_confidence = sum(confidences) / len(confidences) if confidences else 0.5
-                
-                return text, {
-                    "engine": "paddleocr",
-                    "avg_confidence": avg_confidence,
-                    "lines": len(result[0]) if result else 0
-                }
-            
-            elif self.engine == "tesseract":
-                data = self.ocr.image_to_data(image, output_type=self.ocr.Output.DICT)
-                text = self.ocr.image_to_string(image)
-                raw_confidences = data.get('conf', [])
-                confidences = []
-                for conf in raw_confidences:
-                    try:
-                        conf_val = float(conf)
-                        if conf_val > 0:
-                            confidences.append(conf_val / 100)
-                    except (TypeError, ValueError):
-                        continue
-                avg_confidence = sum(confidences) / len(confidences) if confidences else 0.5
-                
-                return text, {
-                    "engine": "tesseract",
-                    "avg_confidence": avg_confidence,
-                    "lines": len(confidences)
-                }
-        
+            from chandra.input import load_file
+            from chandra.model.schema import BatchInputItem
+
+            config = {}
+            if settings.CHANDRA_PAGE_RANGE:
+                config["page_range"] = settings.CHANDRA_PAGE_RANGE
+
+            images = load_file(file_path, config)
+            if not images:
+                logger.warning("Chandra returned no pages for %s", file_path)
+                return "", {"engine": "chandra", "method": self.chandra_method, "pages": 0, "token_count": 0}
+
+            batch = [
+                BatchInputItem(image=image, prompt_type=settings.CHANDRA_PROMPT_TYPE)
+                for image in images
+            ]
+
+            outputs = self.chandra_model.generate(
+                batch,
+                max_output_tokens=settings.CHANDRA_MAX_OUTPUT_TOKENS,
+                include_images=settings.CHANDRA_INCLUDE_IMAGES,
+                include_headers_footers=settings.CHANDRA_INCLUDE_HEADERS_FOOTERS,
+            )
+
+            page_texts = []
+            pages = []
+            total_tokens = 0
+
+            for page_index, output in enumerate(outputs):
+                page_text = (output.markdown or output.html or output.raw or "").strip()
+                if page_text:
+                    page_texts.append(page_text)
+
+                total_tokens += int(getattr(output, "token_count", 0) or 0)
+                pages.append(
+                    {
+                        "page_index": page_index,
+                        "markdown": output.markdown,
+                        "html": output.html,
+                        "raw": output.raw,
+                        "token_count": getattr(output, "token_count", 0),
+                        "error": getattr(output, "error", False),
+                    }
+                )
+
+            extracted_text = "\n\n".join(page_texts).strip()
+            logger.info("Chandra extracted %s page(s) with %s total tokens", len(outputs), total_tokens)
+
+            return extracted_text, {
+                "engine": "chandra",
+                "method": self.chandra_method,
+                "pages": len(outputs),
+                "token_count": total_tokens,
+                "page_results": pages,
+            }
+
         except Exception as e:
-            logger.error(f"Image extraction failed: {e}")
+            logger.error(f"Chandra OCR extraction failed: {e}")
             return self._mock_extract(file_path)
 
-    async def _extract_from_pdf(self, file_path: str) -> Tuple[str, dict]:
-        """Extract text from PDF"""
-        try:
-            # For MVP, we'll convert PDF to image and extract
-            # In production, use PyPDF2 or similar
-            logger.info(f"Extracting from PDF: {file_path}")
-            
-            # Mock PDF extraction
-            return self._mock_extract(file_path)
-        
-        except Exception as e:
-            logger.error(f"PDF extraction failed: {e}")
-            return self._mock_extract(file_path)
 
     def _mock_extract(self, file_path: str) -> Tuple[str, dict]:
         """Return safe fallback OCR result without fabricating values."""
         return "", {
-            "engine": "mock",
+            "engine": "chandra",
             "avg_confidence": 0.0,
-            "source": "mock_data"
+            "source": "chandra_unavailable"
         }
 
 # Global OCR service instance

@@ -17,6 +17,31 @@ services:
       - ./backend/uploads:/app/uploads
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+
+# Optional vLLM service for Chandra (disabled by default).
+# To enable: remove the leading '#' on this block, set `VLLM_MODEL_PATH` in `backend/.env`, and ensure you have adequate GPU/CPU resources.
+# This service runs a vLLM HTTP server that Chandra can use as `CHANDRA_METHOD=vllm`.
+# See `backend/CHANDRA_VLLM_SETUP.md` for detailed steps.
+#
+#  vllm:
+#    image: ghcr.io/vllmio/vllm:latest
+#    restart: unless-stopped
+#    deploy:
+#      resources:
+#        reservations:
+#          devices:
+#            - driver: nvidia
+#              count: all
+#              capabilities: [gpu]
+#    environment:
+#      - VLLM_MODEL_PATH=${VLLM_MODEL_PATH}
+#      - VLLM_PORT=8080
+#    volumes:
+#      - ${VLLM_MODEL_PATH}:${VLLM_MODEL_PATH}:ro
+#    ports:
+#      - "8080:8080"
+#    networks:
+#      - operaiq
       interval: 30s
       timeout: 10s
       retries: 3

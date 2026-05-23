@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.document import Document, DocumentStatus, ValidationStatus
 from app.services.ocr_service import get_ocr_service
-from app.services.ai_extraction_service import get_ai_service
+from app.services.llm_extraction_service import get_llm_service
 from app.services.validation_service import get_validation_service, ValidationService
 
 logger = logging.getLogger(__name__)
@@ -18,14 +18,14 @@ class DocumentProcessingService:
 
     def __init__(self):
         self.ocr_service = get_ocr_service()
-        self.ai_service = get_ai_service()
+        self.llm_service = get_llm_service()
         self.validation_service = get_validation_service()
 
     async def process_document(self, db: Session, document: Document, file_path: str) -> Dict[str, Any]:
         """
         Full processing pipeline:
         1. OCR extraction
-        2. AI data structuring
+        2. LLM-based data structuring
         3. Validation
         4. Anomaly detection
         """
@@ -37,10 +37,22 @@ class DocumentProcessingService:
             ocr_text, ocr_data = await self.ocr_service.extract_text(file_path)
             document.ocr_text = ocr_text
             document.ocr_raw = ocr_data
+            
+            if not ocr_text.strip():
+                logger.error(f"OCR failed - no text extracted from {document.filename}")
+                document.status = DocumentStatus.FAILED_VALIDATION
+                document.processed_timestamp = datetime.utcnow()
+                db.add(document)
+                db.commit()
+                return {
+                    "success": False,
+                    "document_id": document.id,
+                    "error": "OCR failed - no text extracted"
+                }
 
-            # Step 2: AI Extraction
-            logger.info(f"Step 2/4: AI Extraction for {document.id}")
-            extracted_data, confidence_scores = await self.ai_service.extract_structured_data(ocr_text)
+            # Step 2: LLM Extraction
+            logger.info(f"Step 2/4: LLM Extraction for {document.id}")
+            extracted_data, confidence_scores = await self.llm_service.extract_structured_data(ocr_text)
             document.extracted_data = extracted_data
             document.confidence_scores = confidence_scores
             document.confidence_score = confidence_scores.get("overall", 0.0)
@@ -70,7 +82,7 @@ class DocumentProcessingService:
             db.commit()
             db.refresh(document)
 
-            logger.info(f"Document {document.id} processed successfully")
+            logger.info(f"Document {document.id} processed successfully (confidence: {document.confidence_score:.2%})")
             return {
                 "success": True,
                 "document_id": document.id,

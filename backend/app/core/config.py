@@ -29,12 +29,34 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "uploads"
     ALLOWED_FILE_TYPES: List[str] = [".pdf", ".png", ".jpg", ".jpeg", ".gif"]
     
-    # OCR Configuration
+    # OCR Configuration (Chandra OCR only)
     OCR_ENABLED: bool = True
-    OCR_ENGINE: str = os.getenv("OCR_ENGINE", "tesseract")  # paddleocr or tesseract
+    OCR_ENGINE: str = os.getenv("OCR_ENGINE", "chandra")
+    CHANDRA_METHOD: str = os.getenv("CHANDRA_METHOD", "hf")
+    CHANDRA_PROMPT_TYPE: str = os.getenv("CHANDRA_PROMPT_TYPE", "ocr_layout")
+    CHANDRA_MAX_OUTPUT_TOKENS: int = int(os.getenv("CHANDRA_MAX_OUTPUT_TOKENS", "12384"))
+    CHANDRA_INCLUDE_IMAGES: bool = os.getenv("CHANDRA_INCLUDE_IMAGES", "false").lower() == "true"
+    CHANDRA_INCLUDE_HEADERS_FOOTERS: bool = os.getenv("CHANDRA_INCLUDE_HEADERS_FOOTERS", "false").lower() == "true"
+    CHANDRA_PAGE_RANGE: str = os.getenv("CHANDRA_PAGE_RANGE", "")
     
-    # AI Configuration
-    AI_ENABLED: bool = True
+    # LLM Configuration (HuggingFace API)
+    LLM_MODEL: str = os.getenv("LLM_MODEL", "mistralai/Mistral-7B-Instruct-v0.1")
+    HUGGING_FACE_API_KEY: str = os.getenv("HUGGING_FACE_API_KEY", "")
+    # Hugging Face Router / OpenAI-compatible API
+    HF_TOKEN: str = os.getenv("HF_TOKEN", "")
+    HF_ROUTER_BASE_URL: str = os.getenv("HF_ROUTER_BASE_URL", "https://router.huggingface.co/v1")
+    HF_ROUTER_MODEL: str = os.getenv("HF_ROUTER_MODEL", "mistralai/Mistral-7B-Instruct-v0.2:featherless-ai")
+    # Optional Ollama (local) configuration
+    OLLAMA_URL: str = os.getenv("OLLAMA_URL", "")  # e.g., http://localhost:11434
+    OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "mistral")
+    # Optional Qwen configuration
+    QWEN_API_URL: str = os.getenv("QWEN_API_URL", "")
+    QWEN_API_KEY: str = os.getenv("QWEN_API_KEY", "")
+    # Preferred provider order: hf_router,ollama,qwen,huggingface,regex
+    LLM_PROVIDER_PRIORITY: str = os.getenv("LLM_PROVIDER_PRIORITY", "hf_router,ollama,qwen,huggingface,regex")
+    
+    # Legacy AI Configuration (optional fallback)
+    AI_ENABLED: bool = os.getenv("AI_ENABLED", "false").lower() == "true"
     AI_MODEL: str = os.getenv("AI_MODEL", "gemini-pro")
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     
@@ -50,3 +72,7 @@ class Settings(BaseSettings):
         case_sensitive = True
 
 settings = Settings()
+
+
+
+

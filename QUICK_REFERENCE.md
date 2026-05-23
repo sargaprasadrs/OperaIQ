@@ -213,7 +213,11 @@ GET /analytics/anomalies?limit=10
 DATABASE_URL=sqlite:///./operaiq.db
 
 # OCR
-OCR_ENGINE=paddleocr
+OCR_ENGINE=easyocr
+# Optional: use Chandra OCR when you have a vLLM or HF backend configured
+# OCR_ENGINE=chandra
+# CHANDRA_METHOD=vllm
+# CHANDRA_METHOD=hf
 
 # AI
 AI_MODEL=gemini-pro

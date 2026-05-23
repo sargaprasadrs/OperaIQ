@@ -40,7 +40,7 @@ class AIExtractionService:
         Returns: (extracted_data, confidence_scores)
         """
         deterministic_data, deterministic_conf = self._deterministic_extraction(ocr_text)
-        if deterministic_conf.get("overall", 0.0) >= 0.55:
+        if deterministic_conf.get("overall", 0.0) >= 0.70:
             return deterministic_data, deterministic_conf
 
         if not self.initialized:
@@ -156,52 +156,55 @@ Return ONLY valid JSON, no additional text:
         return scores
 
     def _deterministic_extraction(self, ocr_text: str) -> Tuple[Dict[str, Any], Dict[str, float]]:
-        """Regex-based extraction aligned to machine-shop tabular forms."""
+        """Improved deterministic extraction using richer regex patterns for shop OCR format."""
         text = ocr_text or ""
 
         def first_match(pattern: str):
             m = re.search(pattern, text, flags=re.IGNORECASE)
             return m.group(1) if m else None
 
-        serial_number = first_match(r"\b(?:S\.?\s*No\.?\s*)?(\d{1,2})\b")
+        # Serial number – allow optional "S.No" prefix and up to 4 digits
+        serial_number = first_match(r"\b(?:S\.?\s*No\.?\s*)?(\d{1,4})\b")
+        # Date – support DD/MM/YY, DD-MM-YYYY, etc.
         date = first_match(r"\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b")
-        shift = first_match(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\s+(I{1,3}|IV|V|A|B|C)\b")
-        if shift is None:
-            shift = first_match(r"\b(I{1,3}|IV|V|A|B|C)\b")
-        employee_number = first_match(r"\b([A-Z]{1,3}\d{3,6})\b")
-        machine_number = first_match(r"\b(M[A-Z]-\d{2,4}|M[A-Z]\d{4})\b")
+        # Shift – prefer Roman numerals or letters after date or alone
+        shift = first_match(r"\b(?:I{1,3}|IV|V|VI|VII|VIII|IX|X|A|B|C)\b")
+        # Employee number – common patterns like BT4710, AB12345
+        employee_number = first_match(r"\b([A-Z]{2,3}\d{3,6})\b")
+        # Machine number – formats like MC-730 or MA1234
+        machine_number = first_match(r"\b(M[A-Z]{1,2}[-]?\d{2,4})\b")
 
-        numeric_tokens = re.findall(r"\b\d{5,7}\b", text)
-        operation_code = numeric_tokens[0] if len(numeric_tokens) > 0 else None
-        work_order_number = numeric_tokens[1] if len(numeric_tokens) > 1 else None
+        # Operation code – look for prefixes like "OP" or "Operation"
+        operation_code = first_match(r"(?:OP|Operation)[:\s]*([A-Z0-9]{3,8})")
+        if not operation_code:
+            # Fallback to any 5‑7 digit token
+            operation_code = first_match(r"\b(\d{5,7})\b")
+        # Work order – prefixes like "WO" or "WorkOrder"
+        work_order_number = first_match(r"(?:WO|WorkOrder)[:\s]*([A-Z0-9]{3,10})")
+        if not work_order_number:
+            work_order_number = first_match(r"\b(\d{5,7})\b")
 
+        # Quantity produced – look for a number after the work order token
         quantity_produced = None
-        time_taken = None
-
         if work_order_number:
-            idx = text.find(work_order_number)
-            if idx != -1:
-                tail = text[idx + len(work_order_number):]
-                qty_match = re.search(r"\b(\d{1,4})\b", tail)
-                if qty_match:
-                    quantity_produced = int(qty_match.group(1))
-                    post_qty = tail[qty_match.end():]
-                    time_match = re.search(r"\b(\d{1,2}(?:\.\d)?)\b", post_qty)
-                    if time_match:
-                        time_taken = time_match.group(1)
-
+            pattern = rf"{re.escape(work_order_number)}\D+(\d{{1,4}})"
+            quantity_produced = first_match(pattern)
         if quantity_produced is None:
-            qty_candidates = [int(x) for x in re.findall(r"\b\d{1,3}\b", text)]
-            for candidate in qty_candidates:
-                if 1 <= candidate <= 10000 and str(candidate) not in {str(serial_number), "730", "780", "850"}:
-                    quantity_produced = candidate
+            # Choose a plausible three‑digit number not used elsewhere
+            candidates = [int(x) for x in re.findall(r"\b\d{1,4}\b", text)]
+            for cand in candidates:
+                if 1 <= cand <= 10000 and str(cand) not in {str(serial_number), "730", "780", "850"}:
+                    quantity_produced = cand
                     break
 
-        if time_taken is None:
-            time_taken = first_match(r"\b(\d{1,2}(?:\.\d)?)\b")
-        decimal_times = re.findall(r"\b(\d{1,2}\.\d)\b", text)
-        if decimal_times:
-            time_taken = decimal_times[0]
+        # Time taken – first decimal number or simple number after quantity
+        time_taken = None
+        if quantity_produced:
+            tail_match = re.search(rf"{re.escape(str(quantity_produced))}\D+(\d{{1,2}}(?:\.\d)?)", text)
+            if tail_match:
+                time_taken = tail_match.group(1)
+        if not time_taken:
+            time_taken = first_match(r"\b(\d{1,2}\.\d)\b") or first_match(r"\b(\d{1,2})\b")
 
         data = {
             "serial_number": int(serial_number) if serial_number else None,
@@ -215,10 +218,8 @@ Return ONLY valid JSON, no additional text:
             "time_taken": float(time_taken) if time_taken is not None else None,
         }
 
-        scores = {}
-        for field, value in data.items():
-            scores[field] = 0.85 if value is not None else 0.0
-
+        # Confidence – high (0.9) when value was extracted, zero otherwise
+        scores = {field: (0.9 if value is not None else 0.0) for field, value in data.items()}
         scores["overall"] = sum(scores.values()) / len(scores) if scores else 0.0
         return data, scores
 
